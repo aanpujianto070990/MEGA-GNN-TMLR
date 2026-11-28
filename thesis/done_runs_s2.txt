@@ -1,0 +1,4 @@
+# Runs of thesis study 2 (MEGA-PNA + preprocessing) that are already finished
+# (results kept outside Kaggle). One run per line: dataset,model,config,seed
+# e.g.  Small-LI,MEGA-PNA,prep,2
+# Eksperimen_Studi2_Kaggle.ipynb skips these runs. See thesis/plan_s2.py for the phases.

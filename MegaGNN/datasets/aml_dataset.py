@@ -102,6 +102,80 @@ def causal_delta_t(src, dst, ts):
     return np.where(has_prev, ts - prev % span, -1)
 
 
+def currency_log_rates(paid, sent_cur, received, recv_cur, n_cur, min_count=20):
+    r'''Log exchange rates of every currency against currency 0, from the data.
+
+    For a cross-currency transaction paid in currency a and received in
+    currency b, log(received / paid) = x_b - x_a, where x_c is the log of the
+    units of c worth one unit of currency 0. Takes the median of
+    log(received / paid) per ordered currency pair (pairs with at least
+    `min_count` transactions) and solves x_b - x_a = median by least squares
+    with x_0 = 0. The reference currency does not matter for the model: after
+    the log and the normalisation it only shifts every amount by a constant.
+
+    Returns:
+        x: float array of length n_cur (0 for currencies without any pair)
+    '''
+    paid = np.asarray(paid, dtype=np.float64)
+    received = np.asarray(received, dtype=np.float64)
+    sent_cur = np.asarray(sent_cur, dtype=np.int64)
+    recv_cur = np.asarray(recv_cur, dtype=np.int64)
+    ok = (sent_cur != recv_cur) & (paid > 0) & (received > 0)
+    log_ratio = np.log(received[ok] / paid[ok])
+    pair = sent_cur[ok] * n_cur + recv_cur[ok]
+    rows, rhs = [], []
+    for p in np.unique(pair):
+        sel = pair == p
+        if sel.sum() < min_count:
+            continue
+        a, b = divmod(int(p), n_cur)
+        row = np.zeros(n_cur)
+        row[b], row[a] = 1.0, -1.0
+        rows.append(row)
+        rhs.append(np.median(log_ratio[sel]))
+    anchor = np.zeros(n_cur)
+    anchor[0] = 1.0
+    A = np.vstack(rows + [anchor]) if rows else anchor[None, :]
+    y = np.array(rhs + [0.0])
+    x, *_ = np.linalg.lstsq(A, y, rcond=None)
+    return x
+
+
+def edge_features_v2(df, train_mask, n_cur, n_fmt):
+    r'''Edge features of the thesis preprocessing v2 (study 2), one row per transaction.
+
+    Columns, in order:
+      - log amount: log1p of Amount Received converted to currency 0 with
+        `currency_log_rates` (rates from training transactions only), then
+        z-normalised with the mean and standard deviation of the training
+        transactions (the same values are used for every split);
+      - cross-currency flag: 1 if the payment and receiving currencies differ;
+      - time of day: sin and cos of the hour of day (the same range in every
+        split, unlike the absolute timestamp, which is dropped);
+      - one-hot receiving currency (n_cur columns) and payment format
+        (n_fmt columns) instead of integer ids read as numbers.
+
+    Args:
+        df: formatted transactions (format_transactions), Timestamp still in
+            seconds since 10 s before midnight of the first day
+        train_mask: boolean array, True for training transactions
+    '''
+    x = currency_log_rates(df['Amount Sent'][train_mask], df['Sent Currency'][train_mask],
+                           df['Amount Received'][train_mask], df['Received Currency'][train_mask], n_cur)
+    recv_cur = df['Received Currency'].to_numpy()
+    amount = df['Amount Received'].to_numpy(dtype=np.float64) / np.exp(x[recv_cur])
+    log_amount = np.log1p(np.clip(amount, 0, None))
+    mu, sd = log_amount[train_mask].mean(), log_amount[train_mask].std()
+    log_amount = (log_amount - mu) / (sd if sd > 0 else 1.0)
+    cross = (df['Sent Currency'].to_numpy() != recv_cur).astype(np.float64)
+    day_frac = ((df['Timestamp'].to_numpy() - 10) % 86400) / 86400.0
+    one_cur = np.eye(n_cur)[recv_cur]
+    one_fmt = np.eye(n_fmt)[df['Payment Format'].to_numpy()]
+    feats = np.column_stack([log_amount, cross, np.sin(2 * np.pi * day_frac),
+                             np.cos(2 * np.pi * day_frac), one_cur, one_fmt])
+    return torch.tensor(feats, dtype=torch.float32), x
+
+
 def daily_split(timestamps, split_per=(0.6, 0.2, 0.2)):
     r'''Chronological split by whole days, as in Multi-GNN.
 
@@ -198,6 +272,9 @@ class AMLDataset(TemporalDataset):
                  transform: Optional[Callable] = None,
                  pre_transform: Optional[Callable] = None):
         self.name = name # Small-LI
+        # Thesis study 2: 'orig' (Multi-GNN preprocessing) or 'v2' (see edge_features_v2).
+        self.preproc = cfg.dataset.get('preproc', 'orig')
+        assert self.preproc in ('orig', 'v2'), f"Unknown dataset.preproc {self.preproc}"
         self.reverse_mp = reverse_mp
         self.add_ports = add_ports
         self.multi_edge_agg = multi_edge_agg
@@ -219,6 +296,14 @@ class AMLDataset(TemporalDataset):
                 print("Original Ports are loaded!")
                 self.ports_dict = torch.load(self.processed_paths[1], weights_only=False)
             
+            if self.preproc == 'v2':
+                # Port numbers reach the thousands; use log1p and the training
+                # graph's mean and standard deviation for every split.
+                logp = {s: [torch.log1p(p.float()) for p in self.ports_dict[s]] for s in self.ports_dict}
+                train_all = torch.cat(logp['train'])
+                mu, sd = train_all.mean(), train_all.std().clamp(min=1e-6)
+                self.ports_dict = {s: [(p - mu) / sd for p in logp[s]] for s in logp}
+
             for split in ['train', 'val', 'test']:
                 if cfg.dataset.fraudgt_ports:
                     self.data_dict[split] = self.add_ports_func_fraudgt(self.data_dict[split], self.ports_dict[split])
@@ -273,7 +358,8 @@ class AMLDataset(TemporalDataset):
 
     @property
     def processed_dir(self) -> str:
-        return osp.join(self.root, self.name, 'processed')
+        sub = 'processed' if self.preproc == 'orig' else f'processed_{self.preproc}'
+        return osp.join(self.root, self.name, sub)
 
     @property
     def raw_file_names(self) -> List[str]:
@@ -301,6 +387,7 @@ class AMLDataset(TemporalDataset):
 
         print(f'Available Edge Features: {df_edges.columns.tolist()}')
 
+        ts_origin = int(df_edges['Timestamp'].min())  # kept for the time of day (preproc v2)
         df_edges['Timestamp'] = df_edges['Timestamp'] - df_edges['Timestamp'].min()
 
         max_n_id = df_edges.loc[:, ['from_id', 'to_id']].to_numpy().max() + 1
@@ -348,6 +435,17 @@ class AMLDataset(TemporalDataset):
             df_edges['Timestamp'].to_numpy())).float()
         print(f'Sender has an earlier incoming transaction: {(delta_t >= 0).float().mean() * 100:.2f}% of transactions')
 
+        if self.preproc == 'v2':
+            train_mask = np.zeros(n_samples, dtype=bool)
+            train_mask[train_inds.numpy()] = True
+            n_cur = int(max(df_edges['Sent Currency'].max(), df_edges['Received Currency'].max())) + 1
+            n_fmt = int(df_edges['Payment Format'].max()) + 1
+            edge_attr, log_rates = edge_features_v2(
+                df_edges.assign(Timestamp=df_edges['Timestamp'] + ts_origin), train_mask, n_cur, n_fmt)
+            print(f'Preprocessing v2: {edge_attr.shape[1]} edge features '
+                  f'(log amount, cross-currency, time of day sin/cos, {n_cur} currencies, {n_fmt} payment formats); '
+                  f'log exchange rates vs currency 0: {np.round(log_rates, 4).tolist()}')
+
         e_train = train_inds
         e_val = torch.cat([train_inds, val_inds])
         e_test = torch.cat([train_inds, val_inds, test_inds])
@@ -365,7 +463,9 @@ class AMLDataset(TemporalDataset):
             e_mask = eval(f'e_{split}')
 
             masked_edge_index = edge_index[:, e_mask]
-            masked_edge_attr = z_norm(edge_attr[e_mask])
+            # orig: z-normalised with each split graph's own statistics (Multi-GNN);
+            # v2: already normalised with training statistics only.
+            masked_edge_attr = z_norm(edge_attr[e_mask]) if self.preproc == 'orig' else edge_attr[e_mask]
             masked_y = y[e_mask]
             masked_timestamps = timestamps[e_mask]
 

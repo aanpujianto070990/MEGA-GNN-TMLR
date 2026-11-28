@@ -44,3 +44,16 @@ Main experiment (supervisor decision 2026-10-21): backbone **Multi-GIN+EU only**
 2 datasets x (10 + 10 + 5 + 5 + 5) = 70 runs; the run list is `thesis/plan.py`.
 The MEGA-GIN configs stay in this folder (and the decay path for parallel-edge
 aggregation stays in the code), but MEGA-GIN is not part of the main experiment.
+
+## Study 2: MEGA-PNA + preprocessing (2026-11-28)
+
+`AML-Small-{LI,HI}-MEGA-PNA.yaml` keep the model, batch and optimizer settings of
+`configs/PNA/` (PNA layers and parallel-edge aggregation, dim 20, lr 0.0008,
+batch 8192, CE weight 1:7, no ports) with the thesis training protocol above.
+`dataset.preproc` selects the edge features: `orig` (Multi-GNN) or `v2`
+(`MegaGNN/datasets/aml_dataset.py:edge_features_v2`: log amount converted to one
+currency with rates estimated from the training transactions, cross-currency flag,
+time of day, one-hot currency and payment format, normalised with training
+statistics only; log-scaled ports), cached in `processed/` or `processed_v2/`.
+The run list, phases and decision rules are in `thesis/plan_s2.py`; the notebook
+is `Eksperimen_Studi2_Kaggle.ipynb`.

@@ -1,0 +1,105 @@
+r"""Run plan of thesis study 2 (MEGA-PNA + preprocessing), read by Eksperimen_Studi2_Kaggle.ipynb.
+
+Kept in the repository so the plan can change without re-importing the notebook
+on Kaggle (each session clones the latest commit). Decisions are recorded here
+and committed BEFORE the runs they affect.
+
+Study 2 (supervisor agreed with the preprocessing direction, 2026-11-28; LI-Small
+first, HI-Small only if time allows; proposal seminar December 2026):
+
+  orig     MEGA-PNA, Multi-GNN preprocessing (cfg.dataset.preproc orig)
+  prep     MEGA-PNA, preprocessing v2 (MegaGNN/datasets/aml_dataset.py:edge_features_v2)
+  prept2v  prep + Time2Vec over the 2-day-horizon delta_t (study 1's most consistent component)
+
+Phases (only the phases in ACTIVE_PHASES are queued):
+
+  pilot    LI seed 1, orig, with batch 8192 (MEGA paper) and 2048, in parallel (one
+           session). The thesis protocol trains for at most 40 full passes; with batch
+           8192 that is ~5,400 optimizer steps (the paper uses ~25,600), with 2048
+           ~21,600 at about the same cost per epoch. RULE (fixed before the pilot):
+           choose the batch size with the higher validation AP; set BATCH.
+  screen   LI seeds 1-3: orig, prep, prept2v with BATCH (seed-1 orig comes from the
+           pilot). RULE: the better of prep / prept2v by mean validation AP over
+           seeds 1-3 becomes BEST. Test scores are not looked at in this phase.
+  confirm  LI seeds 4-7: orig and BEST (7 paired seeds; the smallest possible
+           two-sided Wilcoxon p is 0.016). Confirmatory test: test F1 on the active
+           period of LI-Small, BEST vs orig. Also reported on the whole test set.
+  extra    optional, if time: LI seeds 4-7 of the configuration not chosen as BEST,
+           then HI-Small seeds 1-7 of orig and BEST.
+"""
+
+BACKBONE = "MEGA-PNA"
+
+PREPROC = {
+    "orig": ["dataset.preproc", "orig"],
+    "prep": ["dataset.preproc", "v2"],
+    "prept2v": ["dataset.preproc", "v2", "temporal.encoding", "time2vec"],
+}
+PILOT_BATCHES = [8192, 2048]
+
+# Decisions (None until the phase that sets them has been analysed and committed).
+BATCH = None        # 8192 or 2048, from the pilot
+BEST = None         # "prep" or "prept2v", from the screen
+
+ACTIVE_PHASES = ["pilot"]
+
+
+def pilot_name(cfg, batch):
+    return f"{cfg}-b{batch}"
+
+
+def overrides():
+    """Command-line overrides per configuration name (the run's name_tag)."""
+    out = {pilot_name("orig", b): PREPROC["orig"] + ["train.batch_size", str(b)] for b in PILOT_BATCHES}
+    if BATCH is not None:
+        for cfg, ov in PREPROC.items():
+            out[cfg] = ov + ["train.batch_size", str(BATCH)]
+    return out
+
+
+def aliases():
+    """Runs of a later phase that are the same as a finished pilot run."""
+    if BATCH is None:
+        return {}
+    return {("Small-LI", BACKBONE, "orig", 1): ("Small-LI", BACKBONE, pilot_name("orig", BATCH), 1)}
+
+
+def phase_runs(phase):
+    ds = "Small-LI"
+    if phase == "pilot":
+        return [(ds, BACKBONE, pilot_name("orig", b), 1) for b in PILOT_BATCHES]
+    if BATCH is None:
+        return []
+    if phase == "screen":
+        return [(ds, BACKBONE, cfg, s) for s in (1, 2, 3) for cfg in ("orig", "prep", "prept2v")]
+    if BEST is None:
+        return []
+    other = "prep" if BEST == "prept2v" else "prept2v"
+    if phase == "confirm":
+        return [(ds, BACKBONE, cfg, s) for s in (4, 5, 6, 7) for cfg in ("orig", BEST)]
+    if phase == "extra":
+        return ([(ds, BACKBONE, other, s) for s in (4, 5, 6, 7)]
+                + [("Small-HI", BACKBONE, cfg, s) for s in range(1, 8) for cfg in ("orig", BEST)])
+    raise ValueError(phase)
+
+
+def build_plan():
+    plan = []
+    for phase in ACTIVE_PHASES:
+        plan += [k for k in phase_runs(phase) if k not in plan]
+    return plan
+
+
+# Conservative duration of one run (hours) with two runs in parallel on Kaggle T4 x2,
+# at the maximum number of epochs. MEGA-PNA has not been timed on Kaggle yet: the
+# pilot uses the MEGA-GIN timings (LI ~6.3 h at 40 epochs, HI ~2.2 h at 20) and the
+# value is updated after the pilot.
+EST_H = {"Small-HI": 2.2, "Small-LI": 6.3}
+
+
+def estimate_hours(key):
+    return EST_H[key[0]]
+
+
+N_RUNS = len(build_plan())
+assert len(set(build_plan())) == N_RUNS

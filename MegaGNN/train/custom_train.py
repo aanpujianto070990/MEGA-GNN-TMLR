@@ -467,6 +467,13 @@ def train_test_at_best(
         # Test seed edges that got a prediction (the sampler may leave a few out).
         'n_test_pred_edges': int(len(test_scores['score'])) if test_scores is not None else None,
         'batch_accumulation': cfg.optim.batch_accumulation,
+        'batch_size': cfg.train.batch_size,
+        'base_lr': cfg.optim.base_lr,
+        'layer_type': cfg.gnn.layer_type,
+        'multi_edge_agg_type': cfg.gnn.multi_edge_agg_type,
+        # Edge-feature preprocessing (thesis study 2) and the resulting input size.
+        'preproc': cfg.dataset.get('preproc', 'orig'),
+        'edge_dim_in': {k: v for k, v in cfg.share.dim_in.items()} if isinstance(cfg.share.dim_in, dict) else cfg.share.dim_in,
         # Temporal module settings and learned parameters of the best checkpoint.
         'temporal': {'encoding': cfg.temporal.encoding, 'decay': cfg.temporal.decay,
                      'proj_init': cfg.temporal.proj_init, 'horizon_days': cfg.temporal.horizon_days,

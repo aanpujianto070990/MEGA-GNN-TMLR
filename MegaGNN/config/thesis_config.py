@@ -23,6 +23,14 @@ def set_cfg_thesis(cfg):
     # scores_test.npz) in the run directory. Only used with `train.test_at_best`.
     cfg.train.save_scores = False
 
+    # Edge-feature preprocessing of the AML datasets (thesis study 2):
+    # 'orig' = Multi-GNN (raw amount, currency and payment-format ids and
+    # absolute timestamp, each z-normalised per split graph; raw port numbers);
+    # 'v2' = MegaGNN/datasets/aml_dataset.py:edge_features_v2 (log amount in one
+    # currency, cross-currency flag, time of day, one-hot categories, training
+    # statistics only; log-scaled ports). Cached in processed/ or processed_v2/.
+    cfg.dataset.preproc = 'orig'
+
     # Temporal module (MegaGNN/layer/temporal.py). Input: the edge attribute
     # `delta_t` = seconds since the sender's previous incoming transaction
     # (-1 if none), used in days. The defaults switch the module off.

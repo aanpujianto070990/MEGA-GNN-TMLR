@@ -2,3 +2,6 @@
 # (results kept outside Kaggle). One run per line: dataset,model,config,seed
 # e.g.  Small-LI,MEGA-PNA,prep,2
 # Eksperimen_Studi2_Kaggle.ipynb skips these runs. See thesis/plan_s2.py for the phases.
+# sesi 1 (2026-11-29, pilot): Hasil_kaggle_new/results_s2
+Small-LI,MEGA-PNA,orig-b8192,1
+Small-LI,MEGA-PNA,orig-b2048,1

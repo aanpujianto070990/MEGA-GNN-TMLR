@@ -38,10 +38,19 @@ PREPROC = {
 PILOT_BATCHES = [8192, 2048]
 
 # Decisions (None until the phase that sets them has been analysed and committed).
-BATCH = None        # 8192 or 2048, from the pilot
+#
+# 2026-11-29, pilot (Kaggle session 1, hasil Hasil_kaggle_new/results_s2): validation AP
+# (logger pr-auc) 28.06 with batch 2048 vs 26.73 with batch 8192 -> BATCH = 2048.
+# Batch 2048 also produced positive validation F1 two epochs earlier (epoch 2 vs 4).
+# Cost: batch 2048 took ~1,065 s per epoch with two runs in parallel (8.0 h, early stop
+# at epoch 27, best 18); at 40 epochs a run would need ~12 h, more than one Kaggle
+# session. LI_MAX_EPOCH = 30 for every study-2 LI run after the pilot keeps a run under
+# ~9.5 h; the pilot run (stopped at 27) is unaffected, so it stays seed 1 of orig.
+BATCH = 2048        # 8192 or 2048, from the pilot
 BEST = None         # "prep" or "prept2v", from the screen
+LI_MAX_EPOCH = 30
 
-ACTIVE_PHASES = ["pilot"]
+ACTIVE_PHASES = ["pilot", "screen"]
 
 
 def pilot_name(cfg, batch):
@@ -52,8 +61,11 @@ def overrides():
     """Command-line overrides per configuration name (the run's name_tag)."""
     out = {pilot_name("orig", b): PREPROC["orig"] + ["train.batch_size", str(b)] for b in PILOT_BATCHES}
     if BATCH is not None:
+        # The notebook passes only these per-name overrides, so the LI epoch cap lives
+        # here. These names are LI-only until the extra phase; HI runs (max 20 epochs)
+        # will need their own names before that phase is activated.
         for cfg, ov in PREPROC.items():
-            out[cfg] = ov + ["train.batch_size", str(BATCH)]
+            out[cfg] = ov + ["train.batch_size", str(BATCH), "optim.max_epoch", str(LI_MAX_EPOCH)]
     return out
 
 
@@ -84,6 +96,7 @@ def phase_runs(phase):
 
 
 def build_plan():
+    assert "extra" not in ACTIVE_PHASES, "give the HI runs their own names / epoch cap first (see overrides)"
     plan = []
     for phase in ACTIVE_PHASES:
         plan += [k for k in phase_runs(phase) if k not in plan]
@@ -91,10 +104,10 @@ def build_plan():
 
 
 # Conservative duration of one run (hours) with two runs in parallel on Kaggle T4 x2,
-# at the maximum number of epochs. MEGA-PNA has not been timed on Kaggle yet: the
-# pilot uses the MEGA-GIN timings (LI ~6.3 h at 40 epochs, HI ~2.2 h at 20) and the
-# value is updated after the pilot.
-EST_H = {"Small-HI": 2.2, "Small-LI": 6.3}
+# at the maximum number of epochs. LI from the pilot: batch 2048 ~1,065 s per epoch,
+# 30 epochs + loading + ~5% for Time2Vec ~= 9.5 h (so two LI runs per session, one per
+# GPU). HI not timed yet (MEGA-GIN timing, revisit before the extra phase).
+EST_H = {"Small-HI": 3.5, "Small-LI": 9.5}
 
 
 def estimate_hours(key):

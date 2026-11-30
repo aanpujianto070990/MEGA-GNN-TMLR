@@ -48,9 +48,14 @@ PILOT_BATCHES = [8192, 2048]
 # at epoch 27, best 18); at 40 epochs a run would need ~12 h, more than one Kaggle
 # session. LI_MAX_EPOCH = 30 for every study-2 LI run after the pilot keeps a run under
 # ~9.5 h; the pilot run (stopped at 27) is unaffected, so it stays seed 1 of orig.
+#
+# 2026-11-30, before any seed-2 run: the remaining Kaggle quota allows ~9 h sessions, so
+# LI_MAX_EPOCH = 25 (worst case 25 x ~1,165 s ~= 8.1 h + loading). The seed-1 pair is
+# unchanged by this cap: orig (pilot) had its best epoch at 18 and prep stopped after 25
+# epochs with its best at 16, so both runs are exactly what a 25-epoch cap would give.
 BATCH = 2048        # 8192 or 2048, from the pilot
 BEST = "prep"       # fixed 2026-11-30 (prept2v dropped, see the docstring)
-LI_MAX_EPOCH = 30
+LI_MAX_EPOCH = 25
 
 # Pairs complete in seed order: orig/prep s2, s3 (screen), then s4-s7 (confirm).
 ACTIVE_PHASES = ["pilot", "screen", "confirm"]
@@ -103,10 +108,10 @@ def build_plan():
 
 
 # Conservative duration of one run (hours) with two runs in parallel on Kaggle T4 x2,
-# at the maximum number of epochs. LI from the pilot: batch 2048 ~1,065 s per epoch,
-# 30 epochs + loading + margin ~= 9.5 h (so two LI runs per session, one per
-# GPU). HI not timed yet (MEGA-GIN timing, revisit before the extra phase).
-EST_H = {"Small-HI": 3.5, "Small-LI": 9.5}
+# at the maximum number of epochs. LI: ~1,065 s per epoch (orig) to ~1,165 s (prep),
+# 25 epochs + loading ~= 8.3 h (two LI runs per session, one per GPU; fits a 9 h
+# session with SESSION_BUDGET_H = 9). HI not timed yet (revisit before the extra phase).
+EST_H = {"Small-HI": 3.5, "Small-LI": 8.3}
 
 
 def estimate_hours(key):

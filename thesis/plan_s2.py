@@ -9,7 +9,7 @@ first, HI-Small only if time allows; proposal seminar December 2026):
 
   orig     MEGA-PNA, Multi-GNN preprocessing (cfg.dataset.preproc orig)
   prep     MEGA-PNA, preprocessing v2 (MegaGNN/datasets/aml_dataset.py:edge_features_v2)
-  prept2v  prep + Time2Vec over the 2-day-horizon delta_t (study 1's most consistent component)
+  prept2v  prep + Time2Vec (dropped 2026-11-30; one exploratory run, LI seed 1)
 
 Phases (only the phases in ACTIVE_PHASES are queued):
 
@@ -18,14 +18,16 @@ Phases (only the phases in ACTIVE_PHASES are queued):
            8192 that is ~5,400 optimizer steps (the paper uses ~25,600), with 2048
            ~21,600 at about the same cost per epoch. RULE (fixed before the pilot):
            choose the batch size with the higher validation AP; set BATCH.
-  screen   LI seeds 1-3: orig, prep, prept2v with BATCH (seed-1 orig comes from the
-           pilot). RULE: the better of prep / prept2v by mean validation AP over
-           seeds 1-3 becomes BEST. Test scores are not looked at in this phase.
-  confirm  LI seeds 4-7: orig and BEST (7 paired seeds; the smallest possible
+  screen   LI seeds 1-3: orig and prep with BATCH (seed-1 orig comes from the pilot).
+  confirm  LI seeds 4-7: orig and prep (7 paired seeds; the smallest possible
            two-sided Wilcoxon p is 0.016). Confirmatory test: test F1 on the active
-           period of LI-Small, BEST vs orig. Also reported on the whole test set.
-  extra    optional, if time: LI seeds 4-7 of the configuration not chosen as BEST,
-           then HI-Small seeds 1-7 of orig and BEST.
+           period of LI-Small, prep vs orig. Also reported on the whole test set.
+  extra    optional, if time: HI-Small seeds 1-7 of orig and prep.
+
+Decision 2026-11-30 (user, before any seed-2 run): study 2 is about preprocessing only,
+so prept2v (Time2Vec) is dropped from the plan and BEST is fixed to prep (no selection
+step). The one prept2v run already made (LI seed 1, session 2) is kept on record and
+reported as exploratory only; the temporal module is reported from study 1.
 """
 
 BACKBONE = "MEGA-PNA"
@@ -47,10 +49,11 @@ PILOT_BATCHES = [8192, 2048]
 # session. LI_MAX_EPOCH = 30 for every study-2 LI run after the pilot keeps a run under
 # ~9.5 h; the pilot run (stopped at 27) is unaffected, so it stays seed 1 of orig.
 BATCH = 2048        # 8192 or 2048, from the pilot
-BEST = None         # "prep" or "prept2v", from the screen
+BEST = "prep"       # fixed 2026-11-30 (prept2v dropped, see the docstring)
 LI_MAX_EPOCH = 30
 
-ACTIVE_PHASES = ["pilot", "screen"]
+# Pairs complete in seed order: orig/prep s2, s3 (screen), then s4-s7 (confirm).
+ACTIVE_PHASES = ["pilot", "screen", "confirm"]
 
 
 def pilot_name(cfg, batch):
@@ -83,15 +86,11 @@ def phase_runs(phase):
     if BATCH is None:
         return []
     if phase == "screen":
-        return [(ds, BACKBONE, cfg, s) for s in (1, 2, 3) for cfg in ("orig", "prep", "prept2v")]
-    if BEST is None:
-        return []
-    other = "prep" if BEST == "prept2v" else "prept2v"
+        return [(ds, BACKBONE, cfg, s) for s in (1, 2, 3) for cfg in ("orig", BEST)]
     if phase == "confirm":
         return [(ds, BACKBONE, cfg, s) for s in (4, 5, 6, 7) for cfg in ("orig", BEST)]
     if phase == "extra":
-        return ([(ds, BACKBONE, other, s) for s in (4, 5, 6, 7)]
-                + [("Small-HI", BACKBONE, cfg, s) for s in range(1, 8) for cfg in ("orig", BEST)])
+        return [("Small-HI", BACKBONE, cfg, s) for s in range(1, 8) for cfg in ("orig", BEST)]
     raise ValueError(phase)
 
 
@@ -105,7 +104,7 @@ def build_plan():
 
 # Conservative duration of one run (hours) with two runs in parallel on Kaggle T4 x2,
 # at the maximum number of epochs. LI from the pilot: batch 2048 ~1,065 s per epoch,
-# 30 epochs + loading + ~5% for Time2Vec ~= 9.5 h (so two LI runs per session, one per
+# 30 epochs + loading + margin ~= 9.5 h (so two LI runs per session, one per
 # GPU). HI not timed yet (MEGA-GIN timing, revisit before the extra phase).
 EST_H = {"Small-HI": 3.5, "Small-LI": 9.5}
 

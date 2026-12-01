@@ -12,3 +12,6 @@ Small-LI,MEGA-PNA,prept2v,1
 # sesi 3 (2026-11-30, screen): Hasil_kaggle_new/results_s2_seed2
 Small-LI,MEGA-PNA,orig,2
 Small-LI,MEGA-PNA,prep,2
+# sesi 4 (2026-11-30, screen): Hasil_kaggle_new/results_s2_sesi3
+Small-LI,MEGA-PNA,orig,3
+Small-LI,MEGA-PNA,prep,3

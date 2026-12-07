@@ -21,3 +21,6 @@ Small-LI,MEGA-PNA,prep,4
 # sesi 6 (2026-12-01, confirm): Hasil_kaggle_new/results_s2_sesi5
 Small-LI,MEGA-PNA,orig,5
 Small-LI,MEGA-PNA,prep,5
+# sesi 7 (2026-12-06, confirm): Hasil_kaggle_new/results_s2_sesi6
+Small-LI,MEGA-PNA,orig,6
+Small-LI,MEGA-PNA,prep,6

@@ -21,9 +21,17 @@ baseline, or a temporal run with the delta_t horizon (`temporal.horizon_days`
 > 0 in run_summary.json); older temporal runs are kept as variant
 `no_horizon` / `old_init` for the preliminary analysis only.
 
+--study 2 analyses thesis study 2 instead (MEGA-PNA on LI-Small, original vs v2
+preprocessing, Eksperimen_Studi2_Kaggle.ipynb): configurations orig and prep
+(the pilot run orig-b2048 is orig seed 1), H1 = prep vs orig on F1 of the active
+test period of LI-Small (one confirmatory test), H2 = AP, Recall@0.1% and
+Recall@0.5% of the active period (one family, Holm-corrected together), and an
+exploratory family. The batch-8192 pilot and the Time2Vec run (prept2v) are kept
+as non-valid variants and are not tested.
+
 Usage (Kaggle; CPU is enough):
   python thesis/analysis.py --results /kaggle/input/<bundle>/runs \
-      --meta-dir /kaggle/input/<bundle>/meta --out /kaggle/working/analisis [--val-threshold]
+      --meta-dir /kaggle/input/<bundle>/meta --out /kaggle/working/analisis [--val-threshold] [--study 2]
 """
 import argparse
 import glob
@@ -35,8 +43,9 @@ import sys
 import numpy as np
 import pandas as pd
 from scipy.stats import rankdata, wilcoxon
-from sklearn.metrics import average_precision_score, precision_recall_curve
+from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score
 
+STUDY = 1
 BACKBONE = "Multi-GIN"
 DATASETS = ["Small-LI", "Small-HI"]
 CONFIGS = ["base", "t2v", "sin", "decay", "full"]
@@ -61,14 +70,52 @@ COMPARISONS = [
 ]
 TEST_METRICS = ["f1_all", "f1_active", "ap_all", "ap_active", "recall_0.1%_active", "recall_0.5%_active"]
 THRESHOLD_METRICS = ["f1valthr_all", "f1valthr_active"]
-SUMMARY_METRICS = ["f1_all", "f1_active", "f1_tail", "precision_all", "recall_all", "ap_all", "ap_active",
+SUMMARY_METRICS = ["f1_all", "f1_active", "f1_tail", "precision_all", "precision_active", "precision_tail",
+                   "recall_all", "recall_active", "ap_all", "ap_active", "auc_all", "auc_active",
                    "recall_0.1%_all", "recall_0.5%_all", "recall_0.1%_active", "recall_0.5%_active"]
+BASELINE = "base"          # reference configuration of the cost table
+CONFIG_ALIASES = {}        # run-folder configuration name -> configuration
+HOLM_BY = ["family", "metric"]
+REPORT_TITLE = "Laporan analisis tahap 6"
+EXTRA_TITLE = "Analisis pendahuluan: run temporal tanpa horizon (sudah diganti)"
+
+# Study 2 settings, applied by configure(2). A comparison may list its own metrics;
+# Holm groups are family x dataset, so the three H2 metrics are corrected together.
+STUDY2 = {
+    "BACKBONE": "MEGA-PNA",
+    "CONFIGS": ["orig", "prep", "orig-b8192", "prept2v"],
+    "RUN_DIR_RE": re.compile(r"AML-(Small-(?:HI|LI))-(MEGA-PNA)-(orig|prep|orig-b2048|orig-b8192|prept2v)-gpu\d+$"),
+    "CONFIG_ALIASES": {"orig-b2048": "orig"},
+    "BASELINE": "orig",
+    "CONFIRMATORY": ("H1", "Small-LI", "prep vs orig", "f1_active"),
+    "COMPARISONS": [
+        ("H1", "prep", "orig", ["f1_active"]),
+        ("H2", "prep", "orig", ["ap_active", "recall_0.1%_active", "recall_0.5%_active"]),
+        ("eksploratif", "prep", "orig", ["f1_all", "precision_all", "recall_all", "ap_all", "auc_all",
+                                         "auc_active", "f1valthr_all", "f1valthr_active"]),
+    ],
+    "HOLM_BY": ["family", "dataset"],
+    "REPORT_TITLE": "Laporan analisis Studi 2 (MEGA-PNA, preprocessing asli vs v2)",
+    "EXTRA_TITLE": "Run pilot dan eksplorasi (tidak masuk uji)",
+}
+
+
+def configure(study):
+    """Switch the module settings to thesis study 1 (default) or 2."""
+    global STUDY
+    STUDY = study
+    if study == 2:
+        globals().update(STUDY2)
 
 
 # ----------------------------------------------------------------------------- runs
 
 def run_variant(cfg, temporal):
-    """valid | no_horizon | old_init (see the module docstring)."""
+    """valid | no_horizon | old_init (see the module docstring); study 2: valid | pilot | eksplorasi."""
+    if STUDY == 2:
+        if cfg in ("orig", "prep"):
+            return "valid"
+        return "pilot" if cfg == "orig-b8192" else "eksplorasi"
     if cfg == "base" or temporal.get("horizon_days", 0) > 0:
         return "valid"
     if temporal.get("encoding", "none") != "none" and temporal.get("proj_init") != "zero":
@@ -86,6 +133,7 @@ def find_runs(roots):
             if not m or m.group(2) != BACKBONE:
                 continue
             ds, _, cfg = m.groups()
+            cfg = CONFIG_ALIASES.get(cfg, cfg)
             with open(path) as f:
                 summary = json.load(f)
             key = (ds, cfg, int(os.path.basename(seed_dir)), run_variant(cfg, summary.get("temporal", {})))
@@ -180,7 +228,8 @@ def metrics(y, s, pred, budgets=True):
     rec = tp / pos if pos else np.nan
     f1 = 2 * prec * rec / (prec + rec) if pos and prec + rec > 0 else 0.0
     out = {"n": n, "illicit": pos, "f1": 100 * f1, "precision": 100 * prec, "recall": 100 * rec,
-           "ap": 100 * average_precision_score(y, s) if 0 < pos < n else np.nan}
+           "ap": 100 * average_precision_score(y, s) if 0 < pos < n else np.nan,
+           "auc": 100 * roc_auc_score(y, s) if 0 < pos < n else np.nan}
     # Ties in the score keep the edge_id order (arrays are sorted by edge_id).
     order = np.argsort(-s, kind="stable")
     for tag, frac in BUDGETS.items():
@@ -335,12 +384,14 @@ def holm(p):
 def run_tests(runs, metric_names):
     valid = runs[runs["valid"]]
     rows = []
-    for family, cfg, ref in COMPARISONS:
+    for comp in COMPARISONS:
+        family, cfg, ref = comp[:3]
+        names = comp[3] if len(comp) > 3 else metric_names
         for ds in DATASETS:
             a = valid[(valid["dataset"] == ds) & (valid["config"] == cfg)].set_index("seed")
             b = valid[(valid["dataset"] == ds) & (valid["config"] == ref)].set_index("seed")
             seeds = sorted(set(a.index) & set(b.index))
-            for metric in metric_names:
+            for metric in names:
                 if metric not in valid or not seeds:
                     continue
                 d = (a.loc[seeds, metric] - b.loc[seeds, metric]).to_numpy(float)
@@ -353,7 +404,7 @@ def run_tests(runs, metric_names):
         tests.insert(0, "confirmatory", key.map(lambda k: k == CONFIRMATORY).astype(bool))
         tests["p_holm"] = np.nan
         rest = tests[~tests["confirmatory"]]
-        for _, idx in rest.groupby(["family", "metric"]).groups.items():
+        for _, idx in rest.groupby(HOLM_BY).groups.items():
             tests.loc[idx, "p_holm"] = holm(tests.loc[idx, "p"].to_numpy())
         tests.loc[tests["confirmatory"], "p_holm"] = tests.loc[tests["confirmatory"], "p"]
     return tests
@@ -413,14 +464,58 @@ def plot_pr(curves, grid, out_dir):
         plt.close(fig)
 
 
+def stability_lines(valid):
+    """Study 2 report sections: paired values per seed, and spread across seeds (Markdown lines)."""
+    ref = BASELINE
+    lines = []
+    for ds in DATASETS:
+        g = valid[valid["dataset"] == ds]
+        cfgs = [c for c in CONFIGS if c in set(g["config"])]
+        if ref not in cfgs or len(cfgs) < 2:
+            continue
+        other = [c for c in cfgs if c != ref][0]
+        a = g[g["config"] == other].set_index("seed")
+        b = g[g["config"] == ref].set_index("seed")
+        seeds = sorted(set(a.index) & set(b.index))
+        rows = []
+        for sd in seeds:
+            r = {"seed": sd}
+            for col, label in [("f1_active", "F1 aktif"), ("f1_all", "F1"), ("precision_all", "Presisi"),
+                               ("recall_all", "Recall")]:
+                if col in g:
+                    r[f"{label} {ref}"] = b.loc[sd, col]
+                    r[f"{label} {other}"] = a.loc[sd, col]
+                    if col == "f1_active":
+                        r["selisih F1 aktif"] = a.loc[sd, col] - b.loc[sd, col]
+            rows.append(r)
+        if rows:
+            lines += [f"## 2a. Nilai per seed, {ds} ({other} vs {ref})", "", md_table(pd.DataFrame(rows)), ""]
+        rows = []
+        for cfg in (ref, other):
+            c = g[g["config"] == cfg]
+            for col, label in [("f1_all", "F1"), ("f1_active", "F1 aktif"), ("precision_all", "Presisi"),
+                               ("recall_all", "Recall"), ("auc_all", "AUC")]:
+                if col in c and c[col].notna().any():
+                    v = c[col].dropna()
+                    rows.append({"konfigurasi": cfg, "metrik": label, "n": len(v), "rerata": v.mean(),
+                                 "SD": v.std(), "min": v.min(), "maks": v.max(), "rentang": v.max() - v.min()})
+        if rows:
+            lines += [f"## 2b. Kestabilan antar-seed, {ds} (deskriptif)", "", md_table(pd.DataFrame(rows)), ""]
+    return lines
+
+
 def write_report(runs, summary, tests, patterns, cost, out_dir):
     valid = runs[runs["valid"]]
-    lines = ["# Laporan analisis tahap 6", "",
+    holm_text = "per keluarga dan metrik" if STUDY == 1 else "per keluarga, lintas metrik"
+    lines = [f"# {REPORT_TITLE}", "",
              "Dihasilkan oleh `thesis/analysis.py`. Metrik dalam persen; periode aktif = data uji sampai "
-             "10 Sep 2022. Semua uji berpasangan per seed (Wilcoxon dua sisi, koreksi Holm per keluarga dan metrik).",
+             f"10 Sep 2022. Semua uji berpasangan per seed (Wilcoxon dua sisi, koreksi Holm {holm_text}).",
              "", "## 1. Run yang dipakai", ""]
     counts = runs.groupby(["dataset", "config", "variant"]).size().reset_index(name="run")
     lines += [md_table(counts), ""]
+    if STUDY == 2:
+        lines += ["`orig` seed 1 adalah run pilot `orig-b2048` (batas 40 epoch), sesuai alias pada "
+                  "`thesis/plan_s2.py`; seed 2–7 memakai batas 25 epoch.", ""]
 
     lines += ["## 2. Ringkasan metrik (run valid, rerata ± SD)", ""]
     for ds in DATASETS:
@@ -430,8 +525,9 @@ def write_report(runs, summary, tests, patterns, cost, out_dir):
             if not len(g):
                 continue
             r = {"konfigurasi": cfg, "n": len(g)}
-            for col, label in [("f1_all", "F1"), ("f1_active", "F1 aktif"), ("precision_all", "Presisi"),
-                               ("ap_all", "AP"), ("ap_active", "AP aktif"),
+            for col, label in [("f1_all", "F1"), ("f1_active", "F1 aktif"), ("f1_tail", "F1 ekor"),
+                               ("precision_all", "Presisi"), ("recall_all", "Recall"),
+                               ("ap_all", "AP"), ("ap_active", "AP aktif"), ("auc_all", "AUC"),
                                ("recall_0.5%_active", "Recall@0,5% aktif"), ("f1valthr_all", "F1 ambang val")]:
                 if col in g:
                     r[label] = mean_sd(g, col)
@@ -439,12 +535,15 @@ def write_report(runs, summary, tests, patterns, cost, out_dir):
         if rows:
             lines += [f"### {ds}", "", md_table(pd.DataFrame(rows)), ""]
 
+    if STUDY == 2:
+        lines += stability_lines(valid)
+
     lines += ["## 3. Uji Wilcoxon berpasangan + Holm", "",
               "`p_min_possible` = p terkecil yang mungkin dengan jumlah pasangan itu (5 pasangan: 0,0625; "
-              "10 pasangan: 0,002).", ""]
+              "7 pasangan: 0,016; 10 pasangan: 0,002).", ""]
     if len(tests):
         lines += ["Baris `confirmatory = True` adalah uji konfirmatori H1 (F1 periode aktif LI-Small, satu uji, "
-                  "tanpa koreksi). Semua uji lain dikoreksi Holm per keluarga dan metrik.", ""]
+                  f"tanpa koreksi). Semua uji lain dikoreksi Holm {holm_text}.", ""]
         cols = ["confirmatory", "family", "dataset", "comparison", "metric", "n_pairs", "mean_cfg", "mean_ref",
                 "mean_diff", "wins", "losses", "r_rank_biserial", "p", "p_holm", "p_min_possible"]
         lines += [md_table(tests[cols], fmt="{:.3f}"), ""]
@@ -468,8 +567,7 @@ def write_report(runs, summary, tests, patterns, cost, out_dir):
     if len(pre):
         cols = [c for c in ["dataset", "config", "variant", "n", "f1_all_mean", "ap_all_mean", "f1_active_mean",
                             "ap_active_mean", "summary_test_f1_mean", "summary_test_ap_mean"] if c in pre]
-        lines += ["## 6. Analisis pendahuluan: run temporal tanpa horizon (sudah diganti)", "",
-                  md_table(pre[cols]), ""]
+        lines += [f"## 6. {EXTRA_TITLE}", "", md_table(pre[cols]), ""]
     with open(os.path.join(out_dir, "laporan.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
@@ -479,11 +577,15 @@ def write_report(runs, summary, tests, patterns, cost, out_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", nargs="+", required=True, help="folder(s) searched recursively for runs")
-    parser.add_argument("--meta-dir", required=True, help="folder with meta_Small-HI.csv.gz and meta_Small-LI.csv.gz")
+    parser.add_argument("--meta-dir", required=True,
+                        help="folder with meta_Small-HI.csv.gz and/or meta_Small-LI.csv.gz (only the datasets with runs)")
     parser.add_argument("--out", required=True, help="output folder")
     parser.add_argument("--val-threshold", action="store_true",
                         help="also report F1 at the threshold that maximises validation F1 (needs scores_val.npz)")
+    parser.add_argument("--study", type=int, choices=[1, 2], default=1,
+                        help="1 = main experiment (Multi-GIN+EU, temporal module); 2 = MEGA-PNA, preprocessing")
     args = parser.parse_args()
+    configure(args.study)
     os.makedirs(args.out, exist_ok=True)
 
     found = find_runs(args.results)
@@ -533,7 +635,7 @@ def main():
         n=("seed", "size"), params=("params", "mean"), epoch_train_s=("epoch_train_s", "mean"),
         epochs_run=("epochs_run", "mean"), run_hours=("run_hours", "mean"),
         peak_gpu_mem_mb=("peak_gpu_mem_mb", "mean")).reset_index()
-    base = cost[cost["config"] == "base"].set_index("dataset")
+    base = cost[cost["config"] == BASELINE].set_index("dataset")
     cost["epoch_overhead_%"] = [100 * (r.epoch_train_s / base.loc[r.dataset, "epoch_train_s"] - 1)
                                 if r.dataset in base.index else np.nan for r in cost.itertuples()]
     cost["params_extra"] = [r.params - base.loc[r.dataset, "params"] if r.dataset in base.index else np.nan

@@ -57,3 +57,10 @@ time of day, one-hot currency and payment format, normalised with training
 statistics only; log-scaled ports), cached in `processed/` or `processed_v2/`.
 The run list, phases and decision rules are in `thesis/plan_s2.py`; the notebook
 is `Eksperimen_Studi2_Kaggle.ipynb`.
+
+Analysis: `thesis/pack_results_s2.ps1` packs the session folders kept outside
+Kaggle (with `meta_Small-LI.csv.gz` from `thesis/metadata.py`) into one zip;
+`Analisis_Studi2_Kaggle.ipynb` runs `thesis/analysis.py --study 2 --val-threshold`
+on it (CPU): H1 = prep vs orig on active-period F1 of LI-Small (one confirmatory
+test), H2 = AP, Recall@0.1% and Recall@0.5% of the active period (Holm-corrected
+together), plus an exploratory family, per-seed values and spread across seeds.

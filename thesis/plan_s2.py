@@ -28,6 +28,24 @@ Decision 2026-11-30 (user, before any seed-2 run): study 2 is about preprocessin
 so prept2v (Time2Vec) is dropped from the plan and BEST is fixed to prep (no selection
 step). The one prept2v run already made (LI seed 1, session 2) is kept on record and
 reported as exploratory only; the temporal module is reported from study 1.
+
+Decision 2026-12-10 (user, before any HI run; supervisor not yet asked whether HI goes
+into the thesis): run the extra phase now. Fixed before the first HI run:
+  - Protocol: the same as the LI runs of study 2, so the dataset is the only change:
+    batch 2048, at most 25 epochs, early-stopping patience 8 on validation F1, test
+    evaluated once with the best checkpoint. The HI yaml (configs/thesis, made for
+    study 1) has max_epoch 20 and patience 5; overrides() sets 25 and 8 for every
+    study-2 run (for LI this changes nothing: its yaml already has patience 8).
+  - Pairs run in seed order (orig s1, prep s1, orig s2, ...), seeds 1-7, no more.
+  - Analysis: the same tests as LI, computed on HI on its own (no pooling with LI):
+    F1 on the active test period (two-sided exact Wilcoxon, alpha 0.05, no correction)
+    and the H2 family (AP, Recall@0.1%, Recall@0.5% on the active period, Holm within
+    HI). Reported as a REPLICATION on a second dataset, secondary to the LI result;
+    H1 of the thesis stays the LI test and is not changed by the HI result.
+  - Known limit, to report: HI is not a fully independent replication. The audit that
+    motivated preprocessing v2 used statistics of the whole HI-Small file (e.g. the
+    illicit rate per payment format), test period included, and the HI test set was
+    already used in study 1 with other backbones (Multi-GIN+EU, MEGA-GIN).
 """
 
 BACKBONE = "MEGA-PNA"
@@ -56,9 +74,11 @@ PILOT_BATCHES = [8192, 2048]
 BATCH = 2048        # 8192 or 2048, from the pilot
 BEST = "prep"       # fixed 2026-11-30 (prept2v dropped, see the docstring)
 LI_MAX_EPOCH = 25
+PATIENCE = 8        # = the LI yaml; set explicitly so HI (yaml patience 5) gets the same (2026-12-10)
 
 # Pairs complete in seed order: orig/prep s2, s3 (screen), then s4-s7 (confirm).
-ACTIVE_PHASES = ["pilot", "screen", "confirm"]
+# 2026-12-10: LI is complete (all its runs are in done_runs_s2.txt); extra = HI seeds 1-7.
+ACTIVE_PHASES = ["pilot", "screen", "confirm", "extra"]
 
 
 def pilot_name(cfg, batch):
@@ -69,11 +89,12 @@ def overrides():
     """Command-line overrides per configuration name (the run's name_tag)."""
     out = {pilot_name("orig", b): PREPROC["orig"] + ["train.batch_size", str(b)] for b in PILOT_BATCHES}
     if BATCH is not None:
-        # The notebook passes only these per-name overrides, so the LI epoch cap lives
-        # here. These names are LI-only until the extra phase; HI runs (max 20 epochs)
-        # will need their own names before that phase is activated.
+        # The notebook passes only these per-name overrides, so the epoch cap and the
+        # patience live here. The same names serve LI and HI (the run directory carries
+        # the dataset), so HI runs get exactly the LI protocol (decision 2026-12-10).
         for cfg, ov in PREPROC.items():
-            out[cfg] = ov + ["train.batch_size", str(BATCH), "optim.max_epoch", str(LI_MAX_EPOCH)]
+            out[cfg] = ov + ["train.batch_size", str(BATCH), "optim.max_epoch", str(LI_MAX_EPOCH),
+                             "train.early_stop_patience", str(PATIENCE)]
     return out
 
 
@@ -100,7 +121,6 @@ def phase_runs(phase):
 
 
 def build_plan():
-    assert "extra" not in ACTIVE_PHASES, "give the HI runs their own names / epoch cap first (see overrides)"
     plan = []
     for phase in ACTIVE_PHASES:
         plan += [k for k in phase_runs(phase) if k not in plan]
@@ -110,8 +130,12 @@ def build_plan():
 # Conservative duration of one run (hours) with two runs in parallel on Kaggle T4 x2,
 # at the maximum number of epochs. LI: ~1,065 s per epoch (orig) to ~1,165 s (prep),
 # 25 epochs + loading ~= 8.3 h (two LI runs per session, one per GPU; fits a 9 h
-# session with SESSION_BUDGET_H = 9). HI not timed yet (revisit before the extra phase).
-EST_H = {"Small-HI": 3.5, "Small-LI": 8.3}
+# session with SESSION_BUDGET_H = 9).
+# HI (2026-12-10, not timed yet with MEGA-PNA): HI has ~0.73x the transactions of LI, so
+# ~0.73 x 1,065-1,165 s ~= 780-850 s per epoch with two runs in parallel; 25 epochs +
+# loading ~= 6.2 h. Conservative on purpose (a run that cannot finish is wasted);
+# revise after the first HI session with the measured epoch time.
+EST_H = {"Small-HI": 6.2, "Small-LI": 8.3}
 
 
 def estimate_hours(key):

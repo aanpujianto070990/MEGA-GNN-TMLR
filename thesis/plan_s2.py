@@ -131,10 +131,10 @@ def build_plan():
 # at the maximum number of epochs. LI: ~1,065 s per epoch (orig) to ~1,165 s (prep),
 # 25 epochs + loading ~= 8.3 h (two LI runs per session, one per GPU; fits a 9 h
 # session with SESSION_BUDGET_H = 9).
-# HI (2026-12-10, not timed yet with MEGA-PNA): HI has ~0.73x the transactions of LI, so
-# ~0.73 x 1,065-1,165 s ~= 780-850 s per epoch with two runs in parallel; 25 epochs +
-# loading ~= 6.2 h. Conservative on purpose (a run that cannot finish is wasted);
-# revise after the first HI session with the measured epoch time.
+# HI (2026-12-10, estimated before timing): ~0.73x the transactions of LI -> ~6.2 h.
+# Measured in HI session 1 (seed 1, two runs in parallel): orig 661 s train + 91 s val per
+# epoch, 24 epochs (early stop), 5.04 h; prep 700 s + 110 s, 25 epochs (cap), 5.65 h;
+# plus ~5 min loading. 6.2 h stays: still one pair per session either way.
 EST_H = {"Small-HI": 6.2, "Small-LI": 8.3}
 
 

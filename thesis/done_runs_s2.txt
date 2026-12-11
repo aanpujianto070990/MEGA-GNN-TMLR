@@ -32,3 +32,6 @@ Small-LI,MEGA-PNA,prep,7
 # sesi HI 1 (2026-12-10): Hasil_kaggle_new/results_s2_hismall
 Small-HI,MEGA-PNA,orig,1
 Small-HI,MEGA-PNA,prep,1
+# sesi HI 2 (2026-12-11): Hasil_kaggle_new/results_s2_hismall2
+Small-HI,MEGA-PNA,orig,2
+Small-HI,MEGA-PNA,prep,2

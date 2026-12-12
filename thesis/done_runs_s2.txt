@@ -40,3 +40,6 @@ Small-HI,MEGA-PNA,prep,2
 #   completed run of a seed counts (sesi HI 2); the rerun is excluded from all tests and reported only as
 #   evidence of run-to-run GPU nondeterminism at a fixed seed. pack_results_s2.ps1 keeps the first copy
 #   by path order (results_s2_hismall2 < results_s2_hismall3), which matches this rule.
+# sesi HI 4 (2026-12-12): Hasil_kaggle_new/results_s2_hismall4
+Small-HI,MEGA-PNA,orig,3
+Small-HI,MEGA-PNA,prep,3

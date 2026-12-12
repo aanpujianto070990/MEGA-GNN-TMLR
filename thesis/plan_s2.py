@@ -46,6 +46,12 @@ into the thesis): run the extra phase now. Fixed before the first HI run:
     motivated preprocessing v2 used statistics of the whole HI-Small file (e.g. the
     illicit rate per payment format), test period included, and the HI test set was
     already used in study 1 with other backbones (Multi-GIN+EU, MEGA-GIN).
+
+Note 2026-12-12: HI session 3 re-ran seed 2 (it started before seed 2 was recorded). The
+first completed run of a seed counts; reruns are excluded from the tests and reported only
+as run-to-run nondeterminism (same seed and same sampled test edges, different training
+results: active F1 orig 64.19 vs 62.90, prep 63.80 vs 68.14). See done_runs_s2.txt.
+Before the HI analysis: pack_results_s2.ps1 and the bundle also need meta_Small-HI.csv.gz.
 """
 
 BACKBONE = "MEGA-PNA"

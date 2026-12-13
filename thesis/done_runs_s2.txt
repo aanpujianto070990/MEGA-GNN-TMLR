@@ -43,3 +43,7 @@ Small-HI,MEGA-PNA,prep,2
 # sesi HI 4 (2026-12-12): Hasil_kaggle_new/results_s2_hismall4
 Small-HI,MEGA-PNA,orig,3
 Small-HI,MEGA-PNA,prep,3
+# sesi HI 5 (2026-12-12/13): Hasil_kaggle_new/results_s2_hismall5 (the folder also holds a byte-identical copy
+#   of the sesi HI 2 seed-2 runs from a mistaken download; results_s2_hismall5.zip itself has seed 4 only)
+Small-HI,MEGA-PNA,orig,4
+Small-HI,MEGA-PNA,prep,4

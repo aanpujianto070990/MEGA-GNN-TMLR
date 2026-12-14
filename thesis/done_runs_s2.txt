@@ -53,3 +53,7 @@ Small-HI,MEGA-PNA,prep,5
 # sesi HI 7 (2026-12-13): Hasil_kaggle_new/results_s2_hismall7
 Small-HI,MEGA-PNA,orig,6
 Small-HI,MEGA-PNA,prep,6
+# sesi HI 8 (2026-12-14): Hasil_kaggle_new/results_s2_hismall8
+Small-HI,MEGA-PNA,orig,7
+Small-HI,MEGA-PNA,prep,7
+# 2026-12-14: HI extra phase complete (orig vs prep, seeds 1-7). All study-2 runs are done.

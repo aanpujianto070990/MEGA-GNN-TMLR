@@ -1,28 +1,32 @@
 <#
 Packs the study-2 results kept outside Kaggle (one folder per session,
-Hasil_kaggle_new\<session>\results_s2\AML-Small-LI-MEGA-PNA-<config>-gpu0\<seed>\...)
+Hasil_kaggle_new\<session>\results_s2\AML-Small-<LI|HI>-MEGA-PNA-<config>-gpu0\<seed>\...)
 into one zip for `thesis/analysis.py --study 2`. Upload the zip to Kaggle as a
 private dataset and run Analisis_Studi2_Kaggle.ipynb with it as Input.
 
   powershell -ExecutionPolicy Bypass -File thesis\pack_results_s2.ps1 `
       -Root "C:\...\project_aml\Hasil_kaggle_new" -Out "C:\...\project_aml\hasil_s2_bundle.zip" `
-      [-MetaFile "C:\...\meta_Small-LI.csv.gz"] [-NoVal]
+      [-MetaFile "C:\...\meta_Small-LI.csv.gz"] [-MetaFileHI "C:\...\meta_Small-HI.csv.gz"] [-NoVal]
 
 Zip layout (same as thesis/pack_results.ps1):
   bundle_manifest.csv                     one line per packed run
   runs/<session>/<run folder>/<seed>/     run_summary.json, val/stats.json, scores_test.npz,
                                           scores_val.npz (left out with -NoVal)
   meta/meta_Small-LI.csv.gz               (thesis/metadata.py; same daily split as study 1)
+  meta/meta_Small-HI.csv.gz               (only when HI runs are packed; added 2026-12-14)
 
 Scores are packed only for the runs analysis.py treats as valid (orig, prep and the
 pilot orig-b2048, which is orig seed 1). The batch-8192 pilot and prept2v keep only
 run_summary.json and val/stats.json. A run found in several session folders
-(earlier sessions carried over as Input) is packed once.
+(earlier sessions carried over as Input) is packed once. The first copy in path order wins,
+which keeps the first completed run of a seed (rule of 2026-12-12: the HI seed-2 rerun in
+results_s2_hismall3 loses to results_s2_hismall2).
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Root,
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$MetaFile = "",
+    [string]$MetaFileHI = "",
     [switch]$NoVal
 )
 $ErrorActionPreference = 'Stop'
@@ -44,6 +48,21 @@ if (-not $MetaFile) {
 }
 if (-not (Test-Path -LiteralPath $MetaFile)) { throw "$MetaFile not found" }
 "metadata: $MetaFile"
+$hasHI = [bool]($summaries | Where-Object { $_.Directory.Parent.Name -like "AML-Small-HI-*" })
+if ($hasHI -and -not $MetaFileHI) {
+    $hit = Get-ChildItem -Path (Split-Path -Parent $MetaFile) -Filter "meta_Small-HI.csv.gz" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $hit) {
+        $projectDir = Split-Path -Parent ((Resolve-Path -LiteralPath $Root).Path)
+        $hit = Get-ChildItem -Path $projectDir -Recurse -Filter "meta_Small-HI.csv.gz" -ErrorAction SilentlyContinue |
+            Sort-Object FullName | Select-Object -First 1
+    }
+    if (-not $hit) { throw "HI runs found but meta_Small-HI.csv.gz not found (pass -MetaFileHI)" }
+    $MetaFileHI = $hit.FullName
+}
+if ($hasHI) {
+    if (-not (Test-Path -LiteralPath $MetaFileHI)) { throw "$MetaFileHI not found" }
+    "metadata HI: $MetaFileHI"
+}
 
 if (Test-Path -LiteralPath $Out) { Remove-Item -LiteralPath $Out }
 $zip = [System.IO.Compression.ZipFile]::Open($Out, 'Create')
@@ -91,6 +110,9 @@ try {
         $manifest.Add("$session,$($runDir.Name),$($seedDir.Name),$valid,$scores")
     }
     [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $MetaFile, 'meta/meta_Small-LI.csv.gz', $store)
+    if ($hasHI) {
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $MetaFileHI, "meta/meta_Small-HI.csv.gz", $store)
+    }
     $entry = $zip.CreateEntry('bundle_manifest.csv')
     $w = New-Object System.IO.StreamWriter($entry.Open(), (New-Object System.Text.UTF8Encoding($false)))
     try { foreach ($line in $manifest) { $w.WriteLine($line) } } finally { $w.Dispose() }

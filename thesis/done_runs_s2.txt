@@ -50,3 +50,6 @@ Small-HI,MEGA-PNA,prep,4
 # sesi HI 6 (2026-12-13): Hasil_kaggle_new/results_s2_hismall6
 Small-HI,MEGA-PNA,orig,5
 Small-HI,MEGA-PNA,prep,5
+# sesi HI 7 (2026-12-13): Hasil_kaggle_new/results_s2_hismall7
+Small-HI,MEGA-PNA,orig,6
+Small-HI,MEGA-PNA,prep,6

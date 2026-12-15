@@ -23,6 +23,7 @@ Phases (only the phases in ACTIVE_PHASES are queued):
            two-sided Wilcoxon p is 0.016). Confirmatory test: test F1 on the active
            period of LI-Small, prep vs orig. Also reported on the whole test set.
   extra    optional, if time: HI-Small seeds 1-7 of orig and prep.
+  extend   LI seeds 8-10: orig and prep (added 2026-12-15, see the decision below).
 
 Decision 2026-11-30 (user, before any seed-2 run): study 2 is about preprocessing only,
 so prept2v (Time2Vec) is dropped from the plan and BEST is fixed to prep (no selection
@@ -52,6 +53,29 @@ first completed run of a seed counts; reruns are excluded from the tests and rep
 as run-to-run nondeterminism (same seed and same sampled test edges, different training
 results: active F1 orig 64.19 vs 62.90, prep 63.80 vs 68.14). See done_runs_s2.txt.
 Before the HI analysis: pack_results_s2.ps1 and the bundle also need meta_Small-HI.csv.gz.
+
+Decision 2026-12-15 (user, before any seed-8 run; the supervisor has not yet been asked):
+extend LI-Small from 7 to 10 paired seeds (phase extend: seeds 8, 9, 10, orig and prep).
+  - Why: the confirmatory H1 test on seeds 1-7 gave p = 0.078 (6 of 7 seeds positive, mean
+    +4.40 points of active F1, r = 0.79). With 7 pairs a single loss already keeps the exact
+    two-sided p above 0.05, so the test has very little power.
+  - Fixed before the first seed-8 run:
+      * The final number of LI seeds is 10. All three pairs are run and reported, whatever
+        their results. No further seeds are added after the seed 8-10 results are known, and
+        the extension is not stopped early when p drops below 0.05.
+      * Same protocol as seeds 2-7: batch 2048, at most 25 epochs, patience 8 on validation
+        F1, test evaluated once with the best checkpoint. Pairs run in seed order, one pair
+        per Kaggle session. The first completed run of a seed counts (rule of 2026-12-12).
+  - Analysis:
+      * The pre-specified tests on seeds 1-7 are unchanged and stay the primary result:
+        `analysis.py --study 2` (default --max-seed 7) reproduces them, and H1 there
+        (p = 0.078, not supported) remains the confirmatory test.
+      * The same tests on seeds 1-10 (`analysis.py --study 2 --max-seed 10`) are reported as
+        an EXTENSION, decided after the 7-seed result was known: same metrics, two-sided
+        exact Wilcoxon, alpha 0.05, H2 Holm-corrected within its family. They are reported
+        next to the 7-seed result, not instead of it, and the extension is disclosed as
+        decided after seeing the data.
+  - HI-Small stays at 7 seeds (secondary replication; not extended).
 """
 
 BACKBONE = "MEGA-PNA"
@@ -84,7 +108,8 @@ PATIENCE = 8        # = the LI yaml; set explicitly so HI (yaml patience 5) gets
 
 # Pairs complete in seed order: orig/prep s2, s3 (screen), then s4-s7 (confirm).
 # 2026-12-10: LI is complete (all its runs are in done_runs_s2.txt); extra = HI seeds 1-7.
-ACTIVE_PHASES = ["pilot", "screen", "confirm", "extra"]
+# 2026-12-14: HI complete. 2026-12-15: extend = LI seeds 8-10 (decision in the docstring).
+ACTIVE_PHASES = ["pilot", "screen", "confirm", "extra", "extend"]
 
 
 def pilot_name(cfg, batch):
@@ -123,6 +148,8 @@ def phase_runs(phase):
         return [(ds, BACKBONE, cfg, s) for s in (4, 5, 6, 7) for cfg in ("orig", BEST)]
     if phase == "extra":
         return [("Small-HI", BACKBONE, cfg, s) for s in range(1, 8) for cfg in ("orig", BEST)]
+    if phase == "extend":
+        return [(ds, BACKBONE, cfg, s) for s in (8, 9, 10) for cfg in ("orig", BEST)]
     raise ValueError(phase)
 
 

@@ -29,9 +29,16 @@ Recall@0.5% of the active period (one family, Holm-corrected together), and an
 exploratory family. The batch-8192 pilot and the Time2Vec run (prept2v) are kept
 as non-valid variants and are not tested.
 
+Study 2 seeds (decision 2026-12-15 in thesis/plan_s2.py): by default only seeds 1-7
+are analysed (--max-seed 7), which is the pre-specified analysis; H1 there is the
+confirmatory test. LI-Small was later extended to seeds 8-10. `--max-seed 10` runs
+the same tests on seeds 1-10 as an EXTENSION: no test is marked confirmatory, H1 is
+reported uncorrected next to the 7-seed result, and the report says so.
+
 Usage (Kaggle; CPU is enough):
   python thesis/analysis.py --results /kaggle/input/<bundle>/runs \
       --meta-dir /kaggle/input/<bundle>/meta --out /kaggle/working/analisis [--val-threshold] [--study 2]
+      [--max-seed N]
 """
 import argparse
 import glob
@@ -76,6 +83,8 @@ SUMMARY_METRICS = ["f1_all", "f1_active", "f1_tail", "precision_all", "precision
 BASELINE = "base"          # reference configuration of the cost table
 CONFIG_ALIASES = {}        # run-folder configuration name -> configuration
 HOLM_BY = ["family", "metric"]
+MAX_SEED = None            # highest seed analysed (None = all); study 2 defaults to 7
+EXTENSION = False          # True when --max-seed goes beyond the pre-specified seeds
 REPORT_TITLE = "Laporan analisis tahap 6"
 EXTRA_TITLE = "Analisis pendahuluan: run temporal tanpa horizon (sudah diganti)"
 
@@ -95,17 +104,25 @@ STUDY2 = {
                                          "auc_active", "f1valthr_all", "f1valthr_active"]),
     ],
     "HOLM_BY": ["family", "dataset"],
+    "MAX_SEED": 7,          # pre-specified seeds 1-7; seeds 8-10 (LI) only with --max-seed 10
     "REPORT_TITLE": "Laporan analisis Studi 2 (MEGA-PNA, preprocessing asli vs v2)",
     "EXTRA_TITLE": "Run pilot dan eksplorasi (tidak masuk uji)",
 }
 
 
-def configure(study):
-    """Switch the module settings to thesis study 1 (default) or 2."""
-    global STUDY
+def configure(study, max_seed=None):
+    """Switch the module settings to thesis study 1 (default) or 2, optionally with another seed limit."""
+    global STUDY, MAX_SEED, EXTENSION, CONFIRMATORY
     STUDY = study
     if study == 2:
         globals().update(STUDY2)
+    if max_seed is not None:
+        pre_specified = MAX_SEED
+        MAX_SEED = max_seed
+        # Beyond the pre-specified seeds nothing is confirmatory (decision 2026-12-15, plan_s2.py).
+        EXTENSION = pre_specified is not None and max_seed > pre_specified
+        if EXTENSION:
+            CONFIRMATORY = None
 
 
 # ----------------------------------------------------------------------------- runs
@@ -507,7 +524,8 @@ def stability_lines(valid):
 def write_report(runs, summary, tests, patterns, cost, out_dir):
     valid = runs[runs["valid"]]
     holm_text = "per keluarga dan metrik" if STUDY == 1 else "per keluarga, lintas metrik"
-    lines = [f"# {REPORT_TITLE}", "",
+    title = REPORT_TITLE + (f", perluasan seed 1–{MAX_SEED}" if EXTENSION else "")
+    lines = [f"# {title}", "",
              "Dihasilkan oleh `thesis/analysis.py`. Metrik dalam persen; periode aktif = data uji sampai "
              f"10 Sep 2022. Semua uji berpasangan per seed (Wilcoxon dua sisi, koreksi Holm {holm_text}).",
              "", "## 1. Run yang dipakai", ""]
@@ -515,7 +533,18 @@ def write_report(runs, summary, tests, patterns, cost, out_dir):
     lines += [md_table(counts), ""]
     if STUDY == 2:
         lines += ["`orig` seed 1 adalah run pilot `orig-b2048` (batas 40 epoch), sesuai alias pada "
-                  "`thesis/plan_s2.py`; seed 2–7 memakai batas 25 epoch.", ""]
+                  "`thesis/plan_s2.py`; seed berikutnya memakai batas 25 epoch.", ""]
+        if MAX_SEED is not None:
+            lines += [f"Seed yang dianalisis: 1–{MAX_SEED}."]
+            if EXTENSION:
+                lines += ["**Analisis perluasan.** Seed LI-Small 8–10 ditambahkan setelah hasil 7 seed diketahui "
+                          "(keputusan 15 Desember 2026, `thesis/plan_s2.py`). Uji di laporan ini tidak konfirmatori: "
+                          "uji H1 yang ditetapkan sebelumnya adalah uji 7 seed (`--max-seed 7`), dan hasil ini "
+                          "dilaporkan berdampingan dengannya, bukan menggantikannya. HI-Small tetap 7 seed."]
+            else:
+                lines += ["Ini analisis yang ditetapkan sebelumnya; seed tambahan (bila ada) hanya dipakai pada "
+                          "analisis perluasan (`--max-seed 10`)."]
+            lines += [""]
 
     lines += ["## 2. Ringkasan metrik (run valid, rerata ± SD)", ""]
     for ds in DATASETS:
@@ -542,8 +571,12 @@ def write_report(runs, summary, tests, patterns, cost, out_dir):
               "`p_min_possible` = p terkecil yang mungkin dengan jumlah pasangan itu (5 pasangan: 0,0625; "
               "7 pasangan: 0,016; 10 pasangan: 0,002).", ""]
     if len(tests):
-        lines += ["Baris `confirmatory = True` adalah uji konfirmatori H1 (F1 periode aktif LI-Small, satu uji, "
-                  f"tanpa koreksi). Semua uji lain dikoreksi Holm {holm_text}.", ""]
+        if EXTENSION:
+            lines += ["Tidak ada uji konfirmatori pada analisis perluasan. H1 (F1 periode aktif) tetap satu uji "
+                      f"tanpa koreksi; H2 dan eksploratif dikoreksi Holm {holm_text}.", ""]
+        else:
+            lines += ["Baris `confirmatory = True` adalah uji konfirmatori H1 (F1 periode aktif LI-Small, satu uji, "
+                      f"tanpa koreksi). Semua uji lain dikoreksi Holm {holm_text}.", ""]
         cols = ["confirmatory", "family", "dataset", "comparison", "metric", "n_pairs", "mean_cfg", "mean_ref",
                 "mean_diff", "wins", "losses", "r_rank_biserial", "p", "p_holm", "p_min_possible"]
         lines += [md_table(tests[cols], fmt="{:.3f}"), ""]
@@ -584,14 +617,22 @@ def main():
                         help="also report F1 at the threshold that maximises validation F1 (needs scores_val.npz)")
     parser.add_argument("--study", type=int, choices=[1, 2], default=1,
                         help="1 = main experiment (Multi-GIN+EU, temporal module); 2 = MEGA-PNA, preprocessing")
+    parser.add_argument("--max-seed", type=int, default=None,
+                        help="analyse seeds up to N only (study 2 default: 7, the pre-specified analysis; "
+                             "10 = the LI extension of 2026-12-15, reported as non-confirmatory)")
     args = parser.parse_args()
-    configure(args.study)
+    configure(args.study, args.max_seed)
     os.makedirs(args.out, exist_ok=True)
 
     found = find_runs(args.results)
     if not found:
         sys.exit("no runs found under " + " ".join(args.results))
     print(f"{len(found)} runs found")
+    if MAX_SEED is not None:
+        dropped = sorted(k for k in found if k[2] > MAX_SEED)
+        found = {k: v for k, v in found.items() if k[2] <= MAX_SEED}
+        print(f"seeds 1-{MAX_SEED} analysed; {len(dropped)} runs with a higher seed left out"
+              + (" (EXTENSION: no confirmatory test)" if EXTENSION else ""))
     grid = np.linspace(0, 1, 201)
     rows, pats, curves = [], [], {}
     for ds in DATASETS:

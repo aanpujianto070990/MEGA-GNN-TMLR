@@ -60,3 +60,6 @@ Small-HI,MEGA-PNA,prep,7
 # sesi LI extend 1 (2026-12-15/16, extend): Hasil_kaggle_new/results_s2_lismall8 (protocol checked: batch 2048, max 25 epochs, patience 8)
 Small-LI,MEGA-PNA,orig,8
 Small-LI,MEGA-PNA,prep,8
+# sesi LI extend 2 (2026-12-16, extend): Hasil_kaggle_new/results_s2_lismall9 (protocol checked: batch 2048, max 25 epochs, patience 8)
+Small-LI,MEGA-PNA,orig,9
+Small-LI,MEGA-PNA,prep,9

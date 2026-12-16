@@ -57,3 +57,6 @@ Small-HI,MEGA-PNA,prep,6
 Small-HI,MEGA-PNA,orig,7
 Small-HI,MEGA-PNA,prep,7
 # 2026-12-14: HI extra phase complete (orig vs prep, seeds 1-7). All study-2 runs are done.
+# sesi LI extend 1 (2026-12-15/16, extend): Hasil_kaggle_new/results_s2_lismall8 (protocol checked: batch 2048, max 25 epochs, patience 8)
+Small-LI,MEGA-PNA,orig,8
+Small-LI,MEGA-PNA,prep,8

@@ -63,3 +63,8 @@ Small-LI,MEGA-PNA,prep,8
 # sesi LI extend 2 (2026-12-16, extend): Hasil_kaggle_new/results_s2_lismall9 (protocol checked: batch 2048, max 25 epochs, patience 8)
 Small-LI,MEGA-PNA,orig,9
 Small-LI,MEGA-PNA,prep,9
+# sesi LI extend 3 (2026-12-16/17, extend): Hasil_kaggle_new/results_s2_lismall10 (protocol checked: batch 2048, max 25 epochs, patience 8;
+#   the folder also holds two smoke runs (smoke-orig, smoke-prept2v, 1 epoch x 8 iterations) from RUN_SMOKE=True in a re-imported notebook; not study runs)
+Small-LI,MEGA-PNA,orig,10
+Small-LI,MEGA-PNA,prep,10
+# 2026-12-17: LI extend phase complete (orig vs prep, seeds 8-10). All study-2 runs, including the 10-seed extension, are done.
